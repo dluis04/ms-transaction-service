@@ -1,0 +1,1353 @@
+openapi: 3.0.3
+info:
+  title: Transaction Service API
+  description: |
+    Transaction Service microservice for Challenge Bank.
+    Orchestrates transfers between accounts, records all transactions,
+    implements debit/credit business logic, and publishes events to Kafka.
+  version: 1.0.0
+  contact:
+    name: Challenge Bank API Support
+    email: api-support@challengebank.com
+
+servers:
+  - url: https://api.challengebank.com/v1
+    description: Production server
+  - url: https://api-staging.challengebank.com/v1
+    description: Staging server
+  - url: http://localhost:8082/v1
+    description: Local development server
+
+tags:
+  - name: Transactions
+    description: Transaction management operations
+  - name: Transfers
+    description: Money transfer operations
+  - name: History
+    description: Transaction history and inquiry operations
+  - name: Reports
+    description: Transaction reports and analytics
+
+paths:
+  /transactions:
+    get:
+      tags:
+        - Transactions
+      summary: Get all transactions
+      description: Retrieves a paginated list of all transactions
+      operationId: getAllTransactions
+      parameters:
+        - name: page
+          in: query
+          description: Page number (zero-based)
+          required: false
+          schema:
+            type: integer
+            default: 0
+            minimum: 0
+        - name: size
+          in: query
+          description: Number of items per page
+          required: false
+          schema:
+            type: integer
+            default: 20
+            minimum: 1
+            maximum: 100
+        - name: status
+          in: query
+          description: Filter by transaction status
+          required: false
+          schema:
+            type: string
+            enum: [PENDING, PROCESSING, COMPLETED, FAILED, REVERSED, CANCELLED]
+        - name: transactionType
+          in: query
+          description: Filter by transaction type
+          required: false
+          schema:
+            type: string
+            enum: [TRANSFER, DEPOSIT, WITHDRAWAL, PAYMENT, REFUND, FEE, ADJUSTMENT]
+        - name: startDate
+          in: query
+          description: Start date for filtering (ISO 8601 format)
+          required: false
+          schema:
+            type: string
+            format: date-time
+        - name: endDate
+          in: query
+          description: End date for filtering (ISO 8601 format)
+          required: false
+          schema:
+            type: string
+            format: date-time
+      responses:
+        '200':
+          description: Successful operation
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TransactionPageResponse'
+        '400':
+          description: Invalid request parameters
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+      security:
+        - bearerAuth: []
+
+    post:
+      tags:
+        - Transactions
+      summary: Create a new transaction
+      description: Creates a new transaction (generic endpoint for internal use)
+      operationId: createTransaction
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateTransactionRequest'
+      responses:
+        '201':
+          description: Transaction created successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TransactionResponse'
+        '400':
+          description: Invalid input data
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Account not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: Insufficient funds or business rule violation
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+      security:
+        - bearerAuth: []
+
+  /transactions/{transactionId}:
+    get:
+      tags:
+        - Transactions
+      summary: Get transaction by ID
+      description: Retrieves detailed information about a specific transaction
+      operationId: getTransactionById
+      parameters:
+        - name: transactionId
+          in: path
+          description: Unique transaction identifier
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Successful operation
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TransactionResponse'
+        '404':
+          description: Transaction not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+      security:
+        - bearerAuth: []
+
+  /transactions/{transactionId}/status:
+    get:
+      tags:
+        - Transactions
+      summary: Get transaction status
+      description: Retrieves the current status of a transaction
+      operationId: getTransactionStatus
+      parameters:
+        - name: transactionId
+          in: path
+          description: Unique transaction identifier
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Successful operation
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TransactionStatusResponse'
+        '404':
+          description: Transaction not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+      security:
+        - bearerAuth: []
+
+  /transactions/transfers:
+    post:
+      tags:
+        - Transfers
+      summary: Execute money transfer
+      description: Transfers money from one account to another
+      operationId: executeTransfer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TransferRequest'
+      responses:
+        '201':
+          description: Transfer executed successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TransactionResponse'
+        '400':
+          description: Invalid transfer data
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Source or destination account not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: Insufficient funds or business rule violation
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+      security:
+        - bearerAuth: []
+
+  /transactions/transfers/validate:
+    post:
+      tags:
+        - Transfers
+      summary: Validate transfer
+      description: Validates if a transfer can be executed without actually executing it
+      operationId: validateTransfer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TransferRequest'
+      responses:
+        '200':
+          description: Validation result
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TransferValidationResponse'
+        '400':
+          description: Invalid transfer data
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+      security:
+        - bearerAuth: []
+
+  /transactions/deposits:
+    post:
+      tags:
+        - Transactions
+      summary: Execute deposit
+      description: Deposits money into an account
+      operationId: executeDeposit
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DepositRequest'
+      responses:
+        '201':
+          description: Deposit executed successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TransactionResponse'
+        '400':
+          description: Invalid deposit data
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Account not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+      security:
+        - bearerAuth: []
+
+  /transactions/withdrawals:
+    post:
+      tags:
+        - Transactions
+      summary: Execute withdrawal
+      description: Withdraws money from an account
+      operationId: executeWithdrawal
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WithdrawalRequest'
+      responses:
+        '201':
+          description: Withdrawal executed successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TransactionResponse'
+        '400':
+          description: Invalid withdrawal data
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Account not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: Insufficient funds
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+      security:
+        - bearerAuth: []
+
+  /transactions/{transactionId}/reverse:
+    post:
+      tags:
+        - Transactions
+      summary: Reverse transaction
+      description: Reverses a completed transaction
+      operationId: reverseTransaction
+      parameters:
+        - name: transactionId
+          in: path
+          description: Transaction identifier to reverse
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReverseTransactionRequest'
+      responses:
+        '201':
+          description: Transaction reversed successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TransactionResponse'
+        '400':
+          description: Transaction cannot be reversed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Transaction not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+      security:
+        - bearerAuth: []
+
+  /transactions/{transactionId}/cancel:
+    post:
+      tags:
+        - Transactions
+      summary: Cancel pending transaction
+      description: Cancels a transaction that is still pending
+      operationId: cancelTransaction
+      parameters:
+        - name: transactionId
+          in: path
+          description: Transaction identifier to cancel
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CancelTransactionRequest'
+      responses:
+        '200':
+          description: Transaction cancelled successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TransactionResponse'
+        '400':
+          description: Transaction cannot be cancelled
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Transaction not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+      security:
+        - bearerAuth: []
+
+  /transactions/history/account/{accountNumber}:
+    get:
+      tags:
+        - History
+      summary: Get transaction history by account
+      description: Retrieves transaction history for a specific account
+      operationId: getTransactionHistoryByAccount
+      parameters:
+        - name: accountNumber
+          in: path
+          description: Account number
+          required: true
+          schema:
+            type: string
+            pattern: '^[0-9]{10,20}$'
+        - name: page
+          in: query
+          description: Page number (zero-based)
+          required: false
+          schema:
+            type: integer
+            default: 0
+            minimum: 0
+        - name: size
+          in: query
+          description: Number of items per page
+          required: false
+          schema:
+            type: integer
+            default: 20
+            minimum: 1
+            maximum: 100
+        - name: startDate
+          in: query
+          description: Start date for filtering
+          required: false
+          schema:
+            type: string
+            format: date-time
+        - name: endDate
+          in: query
+          description: End date for filtering
+          required: false
+          schema:
+            type: string
+            format: date-time
+        - name: transactionType
+          in: query
+          description: Filter by transaction type
+          required: false
+          schema:
+            type: string
+            enum: [TRANSFER, DEPOSIT, WITHDRAWAL, PAYMENT, REFUND, FEE, ADJUSTMENT]
+      responses:
+        '200':
+          description: Successful operation
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TransactionPageResponse'
+        '404':
+          description: Account not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+      security:
+        - bearerAuth: []
+
+  /transactions/history/customer/{customerId}:
+    get:
+      tags:
+        - History
+      summary: Get transaction history by customer
+      description: Retrieves all transactions for accounts owned by a customer
+      operationId: getTransactionHistoryByCustomer
+      parameters:
+        - name: customerId
+          in: path
+          description: Customer identifier
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: page
+          in: query
+          description: Page number (zero-based)
+          required: false
+          schema:
+            type: integer
+            default: 0
+            minimum: 0
+        - name: size
+          in: query
+          description: Number of items per page
+          required: false
+          schema:
+            type: integer
+            default: 20
+            minimum: 1
+            maximum: 100
+        - name: startDate
+          in: query
+          description: Start date for filtering
+          required: false
+          schema:
+            type: string
+            format: date-time
+        - name: endDate
+          in: query
+          description: End date for filtering
+          required: false
+          schema:
+            type: string
+            format: date-time
+      responses:
+        '200':
+          description: Successful operation
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TransactionPageResponse'
+        '404':
+          description: Customer not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+      security:
+        - bearerAuth: []
+
+  /transactions/reports/summary:
+    get:
+      tags:
+        - Reports
+      summary: Get transaction summary
+      description: Retrieves aggregated transaction statistics
+      operationId: getTransactionSummary
+      parameters:
+        - name: accountNumber
+          in: query
+          description: Filter by account number
+          required: false
+          schema:
+            type: string
+            pattern: '^[0-9]{10,20}$'
+        - name: customerId
+          in: query
+          description: Filter by customer ID
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: startDate
+          in: query
+          description: Start date for report period
+          required: true
+          schema:
+            type: string
+            format: date-time
+        - name: endDate
+          in: query
+          description: End date for report period
+          required: true
+          schema:
+            type: string
+            format: date-time
+      responses:
+        '200':
+          description: Successful operation
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TransactionSummaryResponse'
+        '400':
+          description: Invalid date range
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+      security:
+        - bearerAuth: []
+
+  /transactions/reports/daily:
+    get:
+      tags:
+        - Reports
+      summary: Get daily transaction report
+      description: Retrieves transaction statistics grouped by day
+      operationId: getDailyTransactionReport
+      parameters:
+        - name: startDate
+          in: query
+          description: Start date
+          required: true
+          schema:
+            type: string
+            format: date
+        - name: endDate
+          in: query
+          description: End date
+          required: true
+          schema:
+            type: string
+            format: date
+        - name: accountNumber
+          in: query
+          description: Filter by account number
+          required: false
+          schema:
+            type: string
+            pattern: '^[0-9]{10,20}$'
+      responses:
+        '200':
+          description: Successful operation
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DailyReportResponse'
+        '400':
+          description: Invalid date range
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+      security:
+        - bearerAuth: []
+
+components:
+  schemas:
+    TransactionResponse:
+      type: object
+      properties:
+        transactionId:
+          type: string
+          format: uuid
+          description: Unique transaction identifier
+          example: "9b1deb4d-3b7d-4bad-9bdd-2b0d7b3dcb6d"
+        transactionType:
+          type: string
+          description: Type of transaction
+          enum: [TRANSFER, DEPOSIT, WITHDRAWAL, PAYMENT, REFUND, FEE, ADJUSTMENT]
+          example: "TRANSFER"
+        sourceAccountNumber:
+          type: string
+          description: Source account number (null for deposits)
+          example: "1234567890123456"
+        destinationAccountNumber:
+          type: string
+          description: Destination account number (null for withdrawals)
+          example: "9876543210987654"
+        amount:
+          type: number
+          format: double
+          description: Transaction amount
+          example: 1500.00
+        currency:
+          type: string
+          description: Currency code
+          example: "USD"
+        fee:
+          type: number
+          format: double
+          description: Transaction fee charged
+          example: 2.50
+        totalAmount:
+          type: number
+          format: double
+          description: Total amount (amount + fee)
+          example: 1502.50
+        status:
+          type: string
+          description: Current transaction status
+          enum: [PENDING, PROCESSING, COMPLETED, FAILED, REVERSED, CANCELLED]
+          example: "COMPLETED"
+        description:
+          type: string
+          description: Transaction description
+          example: "Transfer to savings account"
+        referenceNumber:
+          type: string
+          description: External reference number
+          example: "REF-2024-01-25-001234"
+        initiatedBy:
+          type: string
+          description: User who initiated the transaction
+          example: "user@Challengebank.com"
+        createdAt:
+          type: string
+          format: date-time
+          description: Timestamp when transaction was created
+          example: "2024-01-25T14:30:00Z"
+        processedAt:
+          type: string
+          format: date-time
+          description: Timestamp when transaction was processed
+          example: "2024-01-25T14:30:15Z"
+        completedAt:
+          type: string
+          format: date-time
+          description: Timestamp when transaction was completed
+          example: "2024-01-25T14:30:20Z"
+        errorMessage:
+          type: string
+          description: Error message if transaction failed
+          example: null
+        metadata:
+          type: object
+          description: Additional transaction metadata
+          additionalProperties: true
+          example:
+            channel: "web"
+            ipAddress: "192.168.1.1"
+            deviceId: "device-12345"
+      required:
+        - transactionId
+        - transactionType
+        - amount
+        - currency
+        - status
+        - createdAt
+
+    CreateTransactionRequest:
+      type: object
+      properties:
+        transactionType:
+          type: string
+          description: Type of transaction
+          enum: [TRANSFER, DEPOSIT, WITHDRAWAL, PAYMENT, REFUND, FEE, ADJUSTMENT]
+          example: "TRANSFER"
+        sourceAccountNumber:
+          type: string
+          description: Source account number
+          pattern: '^[0-9]{10,20}$'
+          example: "1234567890123456"
+        destinationAccountNumber:
+          type: string
+          description: Destination account number
+          pattern: '^[0-9]{10,20}$'
+          example: "9876543210987654"
+        amount:
+          type: number
+          format: double
+          description: Transaction amount
+          minimum: 0.01
+          example: 1500.00
+        currency:
+          type: string
+          description: Currency code
+          default: "USD"
+          example: "USD"
+        description:
+          type: string
+          maxLength: 500
+          description: Transaction description
+          example: "Transfer to savings account"
+        referenceNumber:
+          type: string
+          maxLength: 100
+          description: External reference number
+          example: "REF-2024-001234"
+        metadata:
+          type: object
+          description: Additional metadata
+          additionalProperties: true
+      required:
+        - transactionType
+        - amount
+
+    TransferRequest:
+      type: object
+      properties:
+        sourceAccountNumber:
+          type: string
+          description: Source account number
+          pattern: '^[0-9]{10,20}$'
+          example: "1234567890123456"
+        destinationAccountNumber:
+          type: string
+          description: Destination account number
+          pattern: '^[0-9]{10,20}$'
+          example: "9876543210987654"
+        amount:
+          type: number
+          format: double
+          description: Amount to transfer
+          minimum: 0.01
+          example: 1500.00
+        currency:
+          type: string
+          description: Currency code
+          default: "USD"
+          example: "USD"
+        description:
+          type: string
+          maxLength: 500
+          description: Transfer description
+          example: "Payment for invoice #12345"
+        referenceNumber:
+          type: string
+          maxLength: 100
+          description: External reference number
+          example: "INV-12345"
+        scheduledDate:
+          type: string
+          format: date-time
+          description: Schedule transfer for future date (optional)
+          example: "2024-01-26T10:00:00Z"
+      required:
+        - sourceAccountNumber
+        - destinationAccountNumber
+        - amount
+
+    TransferValidationResponse:
+      type: object
+      properties:
+        valid:
+          type: boolean
+          description: Whether the transfer can be executed
+          example: true
+        sourceAccountNumber:
+          type: string
+          description: Source account number
+          example: "1234567890123456"
+        destinationAccountNumber:
+          type: string
+          description: Destination account number
+          example: "9876543210987654"
+        amount:
+          type: number
+          format: double
+          description: Transfer amount
+          example: 1500.00
+        estimatedFee:
+          type: number
+          format: double
+          description: Estimated transaction fee
+          example: 2.50
+        totalAmount:
+          type: number
+          format: double
+          description: Total amount (amount + fee)
+          example: 1502.50
+        availableBalance:
+          type: number
+          format: double
+          description: Available balance in source account
+          example: 15250.50
+        validationErrors:
+          type: array
+          description: List of validation errors (if any)
+          items:
+            type: string
+          example: []
+        message:
+          type: string
+          description: Validation message
+          example: "Transfer can be processed successfully"
+      required:
+        - valid
+        - sourceAccountNumber
+        - destinationAccountNumber
+        - amount
+
+    DepositRequest:
+      type: object
+      properties:
+        accountNumber:
+          type: string
+          description: Account number to deposit into
+          pattern: '^[0-9]{10,20}$'
+          example: "1234567890123456"
+        amount:
+          type: number
+          format: double
+          description: Deposit amount
+          minimum: 0.01
+          example: 1000.00
+        currency:
+          type: string
+          description: Currency code
+          default: "USD"
+          example: "USD"
+        description:
+          type: string
+          maxLength: 500
+          description: Deposit description
+          example: "ATM deposit at Main Branch"
+        referenceNumber:
+          type: string
+          maxLength: 100
+          description: Deposit slip or reference number
+          example: "DEP-001234"
+        depositMethod:
+          type: string
+          description: Method of deposit
+          enum: [CASH, CHECK, WIRE, DIRECT_DEPOSIT, ATM, MOBILE]
+          example: "ATM"
+      required:
+        - accountNumber
+        - amount
+
+    WithdrawalRequest:
+      type: object
+      properties:
+        accountNumber:
+          type: string
+          description: Account number to withdraw from
+          pattern: '^[0-9]{10,20}$'
+          example: "1234567890123456"
+        amount:
+          type: number
+          format: double
+          description: Withdrawal amount
+          minimum: 0.01
+          example: 500.00
+        currency:
+          type: string
+          description: Currency code
+          default: "USD"
+          example: "USD"
+        description:
+          type: string
+          maxLength: 500
+          description: Withdrawal description
+          example: "ATM withdrawal"
+        referenceNumber:
+          type: string
+          maxLength: 100
+          description: Reference number
+          example: "WD-001234"
+        withdrawalMethod:
+          type: string
+          description: Method of withdrawal
+          enum: [CASH, CHECK, WIRE, ATM, TRANSFER]
+          example: "ATM"
+      required:
+        - accountNumber
+        - amount
+
+    ReverseTransactionRequest:
+      type: object
+      properties:
+        reason:
+          type: string
+          maxLength: 500
+          description: Reason for reversal
+          example: "Customer request - erroneous transaction"
+        notes:
+          type: string
+          maxLength: 1000
+          description: Additional notes
+          example: "Approved by manager John Doe"
+      required:
+        - reason
+
+    CancelTransactionRequest:
+      type: object
+      properties:
+        reason:
+          type: string
+          maxLength: 500
+          description: Reason for cancellation
+          example: "Customer requested cancellation"
+
+    TransactionStatusResponse:
+      type: object
+      properties:
+        transactionId:
+          type: string
+          format: uuid
+          description: Transaction identifier
+          example: "9b1deb4d-3b7d-4bad-9bdd-2b0d7b3dcb6d"
+        status:
+          type: string
+          description: Current status
+          enum: [PENDING, PROCESSING, COMPLETED, FAILED, REVERSED, CANCELLED]
+          example: "COMPLETED"
+        statusHistory:
+          type: array
+          description: Status change history
+          items:
+            type: object
+            properties:
+              status:
+                type: string
+                example: "PROCESSING"
+              timestamp:
+                type: string
+                format: date-time
+                example: "2024-01-25T14:30:10Z"
+              changedBy:
+                type: string
+                example: "system"
+        lastUpdated:
+          type: string
+          format: date-time
+          description: Last status update timestamp
+          example: "2024-01-25T14:30:20Z"
+        canBeReversed:
+          type: boolean
+          description: Whether transaction can be reversed
+          example: true
+        canBeCancelled:
+          type: boolean
+          description: Whether transaction can be cancelled
+          example: false
+      required:
+        - transactionId
+        - status
+        - lastUpdated
+
+    TransactionPageResponse:
+      type: object
+      properties:
+        content:
+          type: array
+          items:
+            $ref: '#/components/schemas/TransactionResponse'
+        page:
+          type: integer
+          description: Current page number
+          example: 0
+        size:
+          type: integer
+          description: Number of items per page
+          example: 20
+        totalElements:
+          type: integer
+          description: Total number of transactions
+          example: 1500
+        totalPages:
+          type: integer
+          description: Total number of pages
+          example: 75
+      required:
+        - content
+        - page
+        - size
+        - totalElements
+        - totalPages
+
+    TransactionSummaryResponse:
+      type: object
+      properties:
+        startDate:
+          type: string
+          format: date-time
+          description: Report start date
+          example: "2024-01-01T00:00:00Z"
+        endDate:
+          type: string
+          format: date-time
+          description: Report end date
+          example: "2024-01-31T23:59:59Z"
+        totalTransactions:
+          type: integer
+          description: Total number of transactions
+          example: 1250
+        totalAmount:
+          type: number
+          format: double
+          description: Total transaction amount
+          example: 1500000.00
+        totalFees:
+          type: number
+          format: double
+          description: Total fees collected
+          example: 3125.00
+        byType:
+          type: object
+          description: Breakdown by transaction type
+          properties:
+            TRANSFER:
+              $ref: '#/components/schemas/TypeSummary'
+            DEPOSIT:
+              $ref: '#/components/schemas/TypeSummary'
+            WITHDRAWAL:
+              $ref: '#/components/schemas/TypeSummary'
+        byStatus:
+          type: object
+          description: Breakdown by status
+          properties:
+            COMPLETED:
+              type: integer
+              example: 1100
+            FAILED:
+              type: integer
+              example: 50
+            PENDING:
+              type: integer
+              example: 75
+            REVERSED:
+              type: integer
+              example: 25
+      required:
+        - startDate
+        - endDate
+        - totalTransactions
+        - totalAmount
+
+    TypeSummary:
+      type: object
+      properties:
+        count:
+          type: integer
+          description: Number of transactions
+          example: 450
+        totalAmount:
+          type: number
+          format: double
+          description: Total amount for this type
+          example: 675000.00
+        averageAmount:
+          type: number
+          format: double
+          description: Average transaction amount
+          example: 1500.00
+        totalFees:
+          type: number
+          format: double
+          description: Total fees for this type
+          example: 1125.00
+      required:
+        - count
+        - totalAmount
+
+    DailyReportResponse:
+      type: object
+      properties:
+        startDate:
+          type: string
+          format: date
+          description: Report start date
+          example: "2024-01-01"
+        endDate:
+          type: string
+          format: date
+          description: Report end date
+          example: "2024-01-31"
+        dailyData:
+          type: array
+          description: Daily transaction statistics
+          items:
+            type: object
+            properties:
+              date:
+                type: string
+                format: date
+                example: "2024-01-15"
+              transactionCount:
+                type: integer
+                example: 45
+              totalAmount:
+                type: number
+                format: double
+                example: 67500.00
+              totalFees:
+                type: number
+                format: double
+                example: 112.50
+              byType:
+                type: object
+                properties:
+                  TRANSFER:
+                    type: integer
+                    example: 25
+                  DEPOSIT:
+                    type: integer
+                    example: 12
+                  WITHDRAWAL:
+                    type: integer
+                    example: 8
+      required:
+        - startDate
+        - endDate
+        - dailyData
+
+    ErrorResponse:
+      type: object
+      properties:
+        timestamp:
+          type: string
+          format: date-time
+          description: Timestamp when the error occurred
+          example: "2024-01-25T15:30:00Z"
+        status:
+          type: integer
+          description: HTTP status code
+          example: 400
+        error:
+          type: string
+          description: Error type
+          example: "Bad Request"
+        message:
+          type: string
+          description: Error message
+          example: "Insufficient funds for the requested transaction"
+        path:
+          type: string
+          description: Request path that caused the error
+          example: "/v1/transactions/transfers"
+        errors:
+          type: array
+          description: List of specific validation errors
+          items:
+            type: object
+            properties:
+              field:
+                type: string
+                example: "amount"
+              message:
+                type: string
+                example: "Amount must be greater than zero"
+        transactionId:
+          type: string
+          format: uuid
+          description: Transaction ID if applicable
+          example: "9b1deb4d-3b7d-4bad-9bdd-2b0d7b3dcb6d"
+      required:
+        - timestamp
+        - status
+        - error
+        - message
+        - path
+
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: JWT token for authentication
+
+security:
+  - bearerAuth: []
