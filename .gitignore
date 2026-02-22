@@ -1,0 +1,12 @@
+.mvn/wrapper/maven-wrapper.jar
+*.env
+target/
+.idea/
+*.iml
+.vscode/
+*.class
+*.jar
+*.log
+.env
+.DS_Store
+*.pem
